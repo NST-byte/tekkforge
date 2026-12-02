@@ -1,0 +1,90 @@
+name: Build + Installer
+
+# Bei jedem Push auf main: VST3 + Standalone auf Windows bauen, Setup.exe erzeugen
+# und als GitHub-Release v<Version aus CMakeLists.txt> veroeffentlichen.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Code auschecken
+        uses: actions/checkout@v4
+
+      - name: Version aus CMakeLists.txt lesen
+        id: ver
+        shell: pwsh
+        run: |
+          $m = Select-String -Path CMakeLists.txt -Pattern 'project\s*\(\s*\w+\s+VERSION\s+([0-9.]+)'
+          if (-not $m) { throw "Keine Version in CMakeLists.txt gefunden" }
+          $v = $m.Matches[0].Groups[1].Value
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Version: $v"
+
+      - name: Configure (CMake, Visual Studio x64)
+        run: cmake -S . -B build -A x64
+
+      - name: Build (Release)
+        run: cmake --build build --config Release --parallel
+
+      - name: Build-Ergebnis pruefen
+        shell: pwsh
+        run: |
+          $vst = "build\Tekkforge_artefacts\Release\VST3\TEKKFORGE.vst3"
+          $exe = "build\Tekkforge_artefacts\Release\Standalone\TEKKFORGE.exe"
+          if (-not (Test-Path $vst)) { throw "VST3 fehlt: $vst" }
+          if (-not (Test-Path $exe)) { throw "Standalone fehlt: $exe" }
+          Get-ChildItem -Recurse $vst | Select-Object FullName, Length | Format-Table -AutoSize
+
+      - name: pluginval (Strictness 5)
+        # Fehler hier blockiert den Installer nicht, steht aber rot im Log
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\pluginval.zip"
+          Invoke-WebRequest "https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip" -OutFile $zip
+          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\pluginval" -Force
+          $pv = Get-ChildItem "$env:RUNNER_TEMP\pluginval" -Recurse -Filter pluginval.exe | Select-Object -First 1
+          & $pv.FullName --strictness-level 5 --validate-in-process --skip-gui-tests --output-dir "$env:RUNNER_TEMP\pv-logs" "build\Tekkforge_artefacts\Release\VST3\TEKKFORGE.vst3"
+          if ($LASTEXITCODE -ne 0) { throw "pluginval fehlgeschlagen (Exit $LASTEXITCODE)" }
+
+      - name: Inno Setup bereitstellen
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe nicht gefunden" }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+
+      - name: Installer bauen
+        shell: pwsh
+        run: |
+          & $env:ISCC "/DAppVersion=${{ steps.ver.outputs.version }}" installer\tekkforge.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC fehlgeschlagen" }
+
+      - name: Installer als Artifact hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: TEKKFORGE-Setup-${{ steps.ver.outputs.version }}
+          path: installer/Output/*.exe
+
+      - name: GitHub-Release aktualisieren
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          $tag = "v$env:VERSION"
+          $exe = (Get-ChildItem installer\Output\*.exe | Select-Object -First 1).FullName
+          $notes = "Installer: TEKKFORGE-Setup-$env:VERSION.exe runterladen, ausfuehren, durchklicken. Danach in FL Studio unter Options > Manage plugins > Find installed plugins scannen.`n`nBuild aus Commit $env:GITHUB_SHA"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { gh release delete $tag --yes --cleanup-tag }
+          gh release create $tag $exe --title "TEKKFORGE $env:VERSION" --notes $notes --target $env:GITHUB_SHA --latest
