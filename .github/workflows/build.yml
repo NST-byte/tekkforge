@@ -53,7 +53,8 @@ jobs:
           Invoke-WebRequest "https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip" -OutFile $zip
           Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\pluginval" -Force
           $pv = Get-ChildItem "$env:RUNNER_TEMP\pluginval" -Recurse -Filter pluginval.exe | Select-Object -First 1
-          & $pv.FullName --strictness-level 5 --validate-in-process --skip-gui-tests --output-dir "$env:RUNNER_TEMP\pv-logs" "build\Tekkforge_artefacts\Release\VST3\TEKKFORGE.vst3"
+          # pluginval ist eine GUI-Anwendung: ohne Pipe wartet PowerShell nicht und $LASTEXITCODE bleibt leer
+          & $pv.FullName --strictness-level 5 --validate-in-process --skip-gui-tests --output-dir "$env:RUNNER_TEMP\pv-logs" "build\Tekkforge_artefacts\Release\VST3\TEKKFORGE.vst3" | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "pluginval fehlgeschlagen (Exit $LASTEXITCODE)" }
 
       - name: Inno Setup bereitstellen
