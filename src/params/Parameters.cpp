@@ -3,31 +3,30 @@
 
 namespace tekk
 {
-    juce::String midiNoteToFlName (int midiNote)
+    juce::StringArray oversamplingChoices()
     {
-        // FL Studio zaehlt Middle C (60) als C5.
-        return juce::MidiMessage::getMidiNoteName (midiNote, true, true, 5)
-               + " (" + juce::String (midiNote) + ")";
+        return { "1x", "2x", "4x", "8x" };
     }
 
     namespace
     {
-        std::unique_ptr<juce::AudioParameterInt> makeNoteParam (const char* id, const juce::String& name, int defaultNote)
+        juce::String formatDb (float v)
         {
-            auto attributes = juce::AudioParameterIntAttributes()
-                                  .withStringFromValueFunction ([] (int value, int) { return midiNoteToFlName (value); })
-                                  .withValueFromStringFunction ([] (const juce::String& text)
-                                  {
-                                      // akzeptiert "36" oder "C3 (36)"
-                                      const auto inBrackets = text.fromFirstOccurrenceOf ("(", false, false)
-                                                                  .upToFirstOccurrenceOf (")", false, false);
-                                      const auto source = inBrackets.isNotEmpty() ? inBrackets : text;
-                                      return juce::jlimit (0, 127, source.getIntValue());
-                                  })
-                                  .withAutomatable (false);
+            return (v > 0.0f ? "+" : "") + juce::String (v, 1) + " dB";
+        }
 
-            return std::make_unique<juce::AudioParameterInt> (juce::ParameterID { id, pid::introducedV1 },
-                                                              name, 0, 127, defaultNote, attributes);
+        std::unique_ptr<juce::AudioParameterFloat> makeGainParam (const char* id, const juce::String& name,
+                                                                  float minDb, float maxDb)
+        {
+            return std::make_unique<juce::AudioParameterFloat> (
+                juce::ParameterID { id, pid::introducedV1 },
+                name,
+                juce::NormalisableRange<float> (minDb, maxDb, 0.01f),
+                0.0f,
+                juce::AudioParameterFloatAttributes()
+                    .withLabel ("dB")
+                    .withStringFromValueFunction ([] (float v, int) { return formatDb (v); })
+                    .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); }));
         }
     }
 
@@ -35,30 +34,34 @@ namespace tekk
     {
         juce::AudioProcessorValueTreeState::ParameterLayout layout;
 
-        // --- Global ---------------------------------------------------------
+        layout.add (makeGainParam (pid::inputGain,  "Input",  -24.0f, 24.0f));
+        layout.add (makeGainParam (pid::outputGain, "Output", -24.0f, 24.0f));
+
         layout.add (std::make_unique<juce::AudioParameterFloat> (
-            juce::ParameterID { pid::masterGain, pid::introducedV1 },
-            "Master Gain",
-            juce::NormalisableRange<float> (-24.0f, 6.0f, 0.01f),
-            0.0f,
+            juce::ParameterID { pid::mix, pid::introducedV1 },
+            "Mix",
+            juce::NormalisableRange<float> (0.0f, 100.0f, 0.1f),
+            100.0f,
             juce::AudioParameterFloatAttributes()
-                .withLabel ("dB")
-                .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1) + " dB"; })
+                .withLabel ("%")
+                .withStringFromValueFunction ([] (float v, int) { return juce::String (v, 0) + " %"; })
                 .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue(); })));
 
+        // Nicht automatisierbar: jede Aenderung aendert die Latenz, das will man nicht per Automation.
+        layout.add (std::make_unique<juce::AudioParameterChoice> (
+            juce::ParameterID { pid::oversampling, pid::introducedV1 },
+            "Oversampling",
+            oversamplingChoices(),
+            defaultOversamplingIndex,
+            juce::AudioParameterChoiceAttributes().withAutomatable (false)));
+
+        // Wird als VST3-Bypass gemeldet: FL schaltet darueber knackfrei und ohne Versatz.
         layout.add (std::make_unique<juce::AudioParameterBool> (
-            juce::ParameterID { pid::multiOut, pid::introducedV1 },
-            "Multi-Out",
+            juce::ParameterID { pid::bypass, pid::introducedV1 },
+            "Bypass",
             false,
             juce::AudioParameterBoolAttributes()
-                .withStringFromValueFunction ([] (bool v, int) { return v ? juce::String ("On") : juce::String ("Off"); })
-                .withAutomatable (false)));
-
-        // --- MIDI-Notenbelegung --------------------------------------------
-        layout.add (makeNoteParam (pid::noteKick,    "Note Kick",         defaultNoteKick));
-        layout.add (makeNoteParam (pid::noteSnare,   "Note Snare",        defaultNoteSnare));
-        layout.add (makeNoteParam (pid::noteRoll,    "Note Snare Roll",   defaultNoteRoll));
-        layout.add (makeNoteParam (pid::noteRevBass, "Note Reverse Bass", defaultNoteRevBass));
+                .withStringFromValueFunction ([] (bool v, int) { return v ? juce::String ("On") : juce::String ("Off"); })));
 
         return layout;
     }

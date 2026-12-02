@@ -3,71 +3,66 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
-#include <array>
 #include <memory>
 
 #include "PluginProcessor.h"
+#include "ui/LevelMeter.h"
 #include "ui/TekkLookAndFeel.h"
 
 namespace tekk
 {
-    // Kleine LED fuer MIDI-/Trigger-Aktivitaet.
-    class ActivityLed final : public juce::Component
+    // Drehregler mit Name drueber und Wert drunter, an einen APVTS-Parameter gebunden.
+    class LabeledKnob final : public juce::Component
     {
     public:
-        void flash() { level = 1.0f; repaint(); }
-        void decay()
-        {
-            if (level <= 0.0f) return;
-            level = juce::jmax (0.0f, level - 0.12f);
-            repaint();
-        }
-        void paint (juce::Graphics& g) override;
+        LabeledKnob (juce::AudioProcessorValueTreeState& apvts, const char* paramId,
+                     const juce::String& name, const juce::String& tooltip);
+
+        void resized() override;
 
     private:
-        float level = 0.0f;
+        juce::Label label;
+        juce::Slider slider { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     };
 
-    // Kompletter Inhalt in fester Basisgroesse (1100x700). Skalierung macht der Editor per Transform.
+    // Kompletter Inhalt in fester Basisgroesse (1000x650). Skalierung macht der Editor per Transform.
     class MainPanel final : public juce::Component
     {
     public:
-        static constexpr int baseWidth  = 1100;
-        static constexpr int baseHeight = 700;
+        static constexpr int baseWidth  = 1000;
+        static constexpr int baseHeight = 650;
 
         explicit MainPanel (TekkforgeProcessor& p);
 
         void paint (juce::Graphics&) override;
         void resized() override;
 
-        void pollActivity();
+        void tick (float elapsedSeconds);
 
         juce::ComboBox scaleBox;
 
     private:
-        struct NoteRow
-        {
-            ActivityLed led;
-            juce::Label label;
-            juce::ComboBox box;
-            std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
-        };
+        void paintSignalFlow (juce::Graphics&, juce::Rectangle<int> area);
 
         TekkforgeProcessor& processor;
 
-        juce::ToggleButton multiOutButton { "Multi-Out" };
-        juce::Slider masterGainSlider { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
-        juce::Label masterGainLabel;
+        juce::ToggleButton bypassButton { "Bypass" };
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAttachment;
 
-        std::array<NoteRow, numTriggers> noteRows;
-        std::array<juce::TextButton, numEngines> previewButtons;
+        LabeledKnob inputKnob, mixKnob, outputKnob;
 
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> multiOutAttachment;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> masterGainAttachment;
+        juce::Label osLabel;
+        juce::ComboBox osBox;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> osAttachment;
+        juce::Label latencyLabel;
 
-        std::array<uint32_t, numTriggers> lastTriggerCounts {};
+        LevelMeter inputMeter, outputMeter;
 
-        juce::Rectangle<int> routingArea, notesArea, previewArea, infoArea;
+        juce::Rectangle<int> headerArea, flowArea, globalArea;
+        int lastLatency = -1;
+        double lastSampleRate = 0.0;
+        int lastOsIndex = -1;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainPanel)
     };
@@ -90,6 +85,7 @@ namespace tekk
         TekkLookAndFeel lookAndFeel;
         MainPanel panel;
         juce::TooltipWindow tooltipWindow { this, 500 };
+        double lastTickMs = 0.0;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TekkforgeEditor)
     };

@@ -1,10 +1,11 @@
 # TEKKFORGE
 
-Hardtekk Kick- & Snare-Synth als VST3-Instrument (JUCE 9, CMake, C++20).
+Hardtekk Kick-FX als VST3-Effekt (JUCE 9, CMake, C++20). Kommt als Insert auf den Mixer-Kanal
+der Kick: Saturation, Distortion, EQ, Transient, Length, Clipper in einem Plugin.
 
-Aktueller Stand: **Phase 1** – Projekt-Setup, Bus-Layout (4 Stereo-Outs), MIDI-Mapping,
-sample-genaues Timing, versionierter State, skalierbares UI-Grundgeruest. Klangerzeugung sind
-Test-Blips, die echten Engines kommen ab Phase 2.
+Aktueller Stand: **Phase 1 (v0.2.0)** – Umbau auf Effekt. Stereo/Mono In/Out, Input/Output/Mix,
+Bypass (knackfrei, latenzkompensiert), Oversampling 1x/2x/4x/8x mit korrektem Latenz-Reporting,
+Peak/RMS-Meter, FX-Rack-Geruest mit gemeinsamem Modul-Interface. Die Module selbst kommen ab Phase 2.
 
 ## Ordnerstruktur
 
@@ -13,18 +14,21 @@ tekkforge/
 ├─ CMakeLists.txt          Build-Definition, holt JUCE per FetchContent
 ├─ CMakePresets.json       Presets: vs2022 (Windows), linux (nur Gegencheck)
 ├─ README.md
+├─ .github/workflows/      GitHub Actions: Windows-Build, pluginval, Installer, Release
+├─ installer/              Inno-Setup-Skript
 ├─ src/
-│  ├─ PluginProcessor.*    Audio-Thread, Routing, MIDI, State
+│  ├─ PluginProcessor.*    Host-Anbindung: Parameter, Latenz, State, Meter
 │  ├─ PluginEditor.*       UI
 │  ├─ params/              Parameter-IDs + Layout (APVTS)
-│  ├─ engine/              DSP-Engines (Phase 1: TestBlipEngine)
-│  └─ ui/                  LookAndFeel, spaeter eigene Komponenten
-└─ tests/                  Unit-Tests (ab Phase 2)
+│  ├─ dsp/                 DSP ohne UI-Abhaengigkeit
+│  │  ├─ TekkEngine.*        komplette Kette: Gain, Oversampling, Rack, Mix, Bypass
+│  │  ├─ OversamplingStage.* 1x/2x/4x/8x, linearphasig, Latenz gemessen
+│  │  ├─ FxModule.*          gemeinsames Interface aller Rack-Module (+ knackfreies Ein/Aus)
+│  │  ├─ FxRack.*            Module in umstellbarer Reihenfolge
+│  │  └─ DelayLine.h         Latenzkompensation fuer das Dry-Signal
+│  └─ ui/                  LookAndFeel, Meter, spaeter Rack/Display/EQ-Kurve
+└─ tests/                  Unit-Tests (Konsolen-App TekkforgeTests)
 ```
-
-Geplant ab den naechsten Phasen: `src/dsp/` (Oszillatoren, Envelopes, Filter, Distortion,
-Oversampling – UI-unabhaengig), `src/engine/` (KickEngine, SnareEngine, ReverseBassEngine,
-RollEngine), `src/presets/`, `src/ui/components/`, `tests/`.
 
 ## Einmalig installieren
 
@@ -97,8 +101,22 @@ Danach kopiert jeder `cmake --build --preset release` die .vst3 automatisch.
 sonst ist die Datei gesperrt.
 
 Dann in FL: **Options → Manage plugins → Find plugins** (bzw. "Find installed plugins").
-TEKKFORGE taucht unter Generators auf (Hersteller TEKKFORGE). Stern setzen, damit es im
-Plugin-Browser bzw. "Add" im Channel Rack erscheint.
+TEKKFORGE taucht unter **Effects** auf (Hersteller TEKKFORGE). Stern setzen, dann ist es im
+Mixer in jedem Insert-Slot ueber das Slot-Menue auswaehlbar.
+
+Falls noch der alte Phase-1-Generator in der Plugin-Datenbank steht: der ist mit dem neuen
+Plugin-Code ein anderes Plugin und nach dem Scan verwaist. In Manage plugins einfach entfernen.
+
+## Unit-Tests
+
+Werden beim normalen Build mitgebaut (abschaltbar mit `-DTEKKFORGE_BUILD_TESTS=OFF`).
+Ausfuehren in der Developer PowerShell im Projektordner:
+
+```powershell
+.\build\TekkforgeTests_artefacts\Release\TekkforgeTests.exe
+```
+
+Am Ende muss `ALLE TESTS OK` stehen.
 
 ## pluginval (optional, ab jetzt jederzeit)
 

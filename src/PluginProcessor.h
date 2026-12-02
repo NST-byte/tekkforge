@@ -6,30 +6,37 @@
 #include <array>
 #include <atomic>
 
-#include "engine/TestBlipEngine.h"
+#include "dsp/TekkEngine.h"
 
 namespace tekk
 {
-    // Reihenfolge = Index fuer Engines, Aux-Busse (Engine + 1) und MIDI-Aktivitaet.
-    enum class Engine : int { kick = 0, snare = 1, revBass = 2 };
-    inline constexpr int numEngines = 3;
+    // Pegel fuer die Meter. Audio-Thread schreibt, UI liest. Kein Lock.
+    struct LevelData
+    {
+        static constexpr int maxChannels = 2;
 
-    // Fuer die MIDI-Aktivitaetsanzeige im UI (Roll ist eigene Note, aber keine eigene Engine).
-    enum class Trigger : int { kick = 0, snare = 1, roll = 2, revBass = 3 };
-    inline constexpr int numTriggers = 4;
+        std::array<std::atomic<float>, maxChannels> peak {}; // Max seit letztem UI-Abruf (UI setzt per exchange zurueck)
+        std::array<std::atomic<float>, maxChannels> rms {};  // geglaettet (~300 ms)
+        std::atomic<int>  numChannels { 2 };
+        std::atomic<bool> clipped { false };                 // > 0 dBFS gesehen, UI setzt zurueck
 
-    class TekkforgeProcessor final : public juce::AudioProcessor
+        void update (const juce::AudioBuffer<float>& buffer, int numSamples, float rmsCoef) noexcept;
+        void clear() noexcept;
+
+    private:
+        std::array<float, maxChannels> rmsState {};
+    };
+
+    class TekkforgeProcessor final : public juce::AudioProcessor,
+                                     private juce::Timer
     {
     public:
         // Wird mit dem FL-Projekt gespeichert. Bei inkompatiblen Aenderungen hochzaehlen
         // und in migrateState() alte Staende umbauen.
         static constexpr int stateVersion = 1;
 
-        // Busse: 0 = Main, 1 = Kick, 2 = Snare, 3 = Reverse Bass (alle Stereo)
-        static constexpr int numOutputBuses = 4;
-
         TekkforgeProcessor();
-        ~TekkforgeProcessor() override = default;
+        ~TekkforgeProcessor() override;
 
         // --- AudioProcessor -------------------------------------------------
         void prepareToPlay (double sampleRate, int samplesPerBlock) override;
@@ -37,13 +44,17 @@ namespace tekk
         bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
         void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+        void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
         using AudioProcessor::processBlock;
+        using AudioProcessor::processBlockBypassed;
+
+        juce::AudioProcessorParameter* getBypassParameter() const override { return bypassParam; }
 
         juce::AudioProcessorEditor* createEditor() override;
         bool hasEditor() const override { return true; }
 
         const juce::String getName() const override { return JucePlugin_Name; }
-        bool acceptsMidi() const override  { return true; }
+        bool acceptsMidi() const override  { return false; }
         bool producesMidi() const override { return false; }
         bool isMidiEffect() const override { return false; }
         double getTailLengthSeconds() const override { return 0.0; }
@@ -59,59 +70,44 @@ namespace tekk
 
         // --- fuer das UI ----------------------------------------------------
         juce::AudioProcessorValueTreeState& getApvts() noexcept { return apvts; }
+        LevelData& getInputLevels() noexcept  { return inputLevels; }
+        LevelData& getOutputLevels() noexcept { return outputLevels; }
 
-        // Thread-sicher, vom UI aufrufbar. Ausgeloest am Anfang des naechsten Blocks.
-        void requestPreview (Engine engine) noexcept;
+        // Gemeldete Latenz + aktive Samplerate fuer die Info-Anzeige
+        int getReportedLatency() const noexcept { return reportedLatency.load(); }
+        double getCurrentSampleRate() const noexcept { return currentSampleRate.load(); }
 
-        // Zaehlt jeden Trigger hoch; das UI vergleicht mit dem letzten Stand.
-        uint32_t getTriggerCount (Trigger t) const noexcept
-        {
-            return triggerCounts[static_cast<size_t> (t)].load (std::memory_order_relaxed);
-        }
-
-        // UI-Skalierung (nicht automatisierbar, wird im State gespeichert)
         float getUiScale() const;
         void setUiScale (float scale);
 
     private:
+        void timerCallback() override;
+        void updateLatencyFromParameter();
+        void runEngine (juce::AudioBuffer<float>& buffer, bool forceBypass);
+
         static BusesProperties makeBusesProperties();
         static void migrateState (juce::ValueTree& state, int fromVersion);
 
-        void handleMidiMessage (const juce::MidiMessage& msg);
-        void triggerEngine (Engine engine, float velocity);
-        void markTrigger (Trigger t) noexcept;
-        void cacheBusPointers (juce::AudioBuffer<float>& buffer);
-        void renderRange (int startSample, int numSamples);
-
         juce::AudioProcessorValueTreeState apvts;
 
-        // Parameter-Pointer (Lock-frei lesbar im Audio-Thread)
-        std::atomic<float>* pMultiOut    = nullptr;
-        std::atomic<float>* pMasterGain  = nullptr;
-        std::atomic<float>* pNoteKick    = nullptr;
-        std::atomic<float>* pNoteSnare   = nullptr;
-        std::atomic<float>* pNoteRoll    = nullptr;
-        std::atomic<float>* pNoteRevBass = nullptr;
+        std::atomic<float>* pInputGain   = nullptr;
+        std::atomic<float>* pOutputGain  = nullptr;
+        std::atomic<float>* pMix         = nullptr;
+        std::atomic<float>* pOversampling = nullptr;
+        std::atomic<float>* pBypass      = nullptr;
+        juce::AudioProcessorParameter* bypassParam = nullptr;
 
-        // Pro Block gecachte Werte
-        int  noteKick = 36, noteSnare = 38, noteRoll = 40, noteRevBass = 37;
-        bool multiOutActive = false;
+        TekkEngine engine;
 
-        std::array<TestBlipEngine, numEngines> engines;
+        // OS-Index, fuer den die Latenz bereits an den Host gemeldet ist. Der Audio-Thread
+        // folgt diesem Wert, nicht direkt dem Parameter: so passen Latenz und Verarbeitung
+        // zusammen und setLatencySamples() laeuft nie im Audio-Thread.
+        std::atomic<int> latencyOsIndex { 1 };
+        std::atomic<int> reportedLatency { 0 };
+        std::atomic<double> currentSampleRate { 44100.0 };
 
-        // Arbeitspuffer: pro Engine Stereo + Gain-Kurve. Groesse = maxBlock aus prepareToPlay.
-        juce::AudioBuffer<float> engineScratch;     // numEngines * 2 Kanaele
-        juce::HeapBlock<float>   gainScratch;
-        int scratchCapacity = 0;
-
-        juce::SmoothedValue<float> masterGainSmoothed;
-
-        // Pro Block: Kanal-Pointer aller Output-Busse (nullptr = Bus deaktiviert)
-        std::array<std::array<float*, 2>, numOutputBuses> busPtr {};
-        std::array<int, numOutputBuses> busChannels {};
-
-        std::atomic<uint32_t> pendingPreviews { 0 };
-        std::array<std::atomic<uint32_t>, numTriggers> triggerCounts {};
+        LevelData inputLevels, outputLevels;
+        float rmsCoefPerSample = 0.0f;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TekkforgeProcessor)
     };
