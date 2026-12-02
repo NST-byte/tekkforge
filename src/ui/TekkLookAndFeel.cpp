@@ -16,6 +16,11 @@ namespace tekk
         setColour (juce::Slider::textBoxTextColourId, text);
         setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
         setColour (juce::Label::textColourId, text);
+        setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
+        setColour (juce::Label::outlineWhenEditingColourId, accent);
+        setColour (juce::TextEditor::outlineColourId, panelEdge);
+        setColour (juce::TextEditor::focusedOutlineColourId, accent);
+        setColour (juce::TextEditor::backgroundColourId, background);
         setColour (juce::ComboBox::backgroundColourId, panelEdge);
         setColour (juce::ComboBox::outlineColourId, panelEdge);
         setColour (juce::ComboBox::textColourId, text);

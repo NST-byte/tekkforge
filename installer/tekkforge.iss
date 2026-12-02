@@ -52,8 +52,8 @@ english.CompStandalone=Standalone app for testing without a DAW
 english.FLRunning=FL Studio is running.%n%nPlease close FL Studio and click "Retry".
 
 [Messages]
-german.FinishedLabel=TEKKFORGE ist installiert.%n%nIn FL Studio: Options > Manage plugins > "Find installed plugins" klicken. TEKKFORGE taucht danach unter Generators auf. Stern setzen, dann ist es im Channel Rack unter "Add" drin.
-english.FinishedLabel=TEKKFORGE has been installed.%n%nIn FL Studio: Options > Manage plugins > click "Find installed plugins". TEKKFORGE then shows up under Generators.
+german.FinishedLabel=TEKKFORGE ist installiert.%n%nIn FL Studio: Options > Manage plugins > "Find installed plugins" klicken. TEKKFORGE taucht danach unter Effects auf. Stern setzen, dann ist es im Channel Rack unter "Add" drin.
+english.FinishedLabel=TEKKFORGE has been installed.%n%nIn FL Studio: Options > Manage plugins > click "Find installed plugins". TEKKFORGE then shows up under Effects.
 
 [Types]
 Name: "full";   Description: "{cm:TypeFull}"
