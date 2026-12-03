@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(TEKKFORGE VERSION 0.2.0 LANGUAGES C CXX)
+project(TEKKFORGE VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -32,6 +32,9 @@ set(TEKKFORGE_DSP_SOURCES
     src/dsp/FxRack.cpp
     src/dsp/OversamplingStage.cpp
     src/dsp/TekkEngine.cpp
+    src/dsp/modules/SaturationModule.cpp
+    src/dsp/modules/DistortionModule.cpp
+    src/dsp/modules/ClipperModule.cpp
 )
 
 set(TEKKFORGE_DEFINITIONS
@@ -68,6 +71,8 @@ target_sources(Tekkforge PRIVATE
     src/params/Parameters.cpp
     src/ui/TekkLookAndFeel.cpp
     src/ui/LevelMeter.cpp
+    src/ui/TransferCurve.cpp
+    src/ui/ModuleViews.cpp
 )
 
 target_include_directories(Tekkforge PRIVATE src)
@@ -99,6 +104,8 @@ if(TEKKFORGE_BUILD_TESTS)
         tests/DelayLineTests.cpp
         tests/FxRackTests.cpp
         tests/EngineTests.cpp
+        tests/ShaperTests.cpp
+        tests/ModuleTests.cpp
     )
 
     target_include_directories(TekkforgeTests PRIVATE src tests)

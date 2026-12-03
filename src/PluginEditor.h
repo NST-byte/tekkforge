@@ -4,28 +4,15 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <memory>
+#include <vector>
 
 #include "PluginProcessor.h"
 #include "ui/LevelMeter.h"
+#include "ui/ModuleViews.h"
 #include "ui/TekkLookAndFeel.h"
 
 namespace tekk
 {
-    // Drehregler mit Name drueber und Wert drunter, an einen APVTS-Parameter gebunden.
-    class LabeledKnob final : public juce::Component
-    {
-    public:
-        LabeledKnob (juce::AudioProcessorValueTreeState& apvts, const char* paramId,
-                     const juce::String& name, const juce::String& tooltip);
-
-        void resized() override;
-
-    private:
-        juce::Label label;
-        juce::Slider slider { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::TextBoxBelow };
-        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
-    };
-
     // Kompletter Inhalt in fester Basisgroesse (1000x650). Skalierung macht der Editor per Transform.
     class MainPanel final : public juce::Component
     {
@@ -43,7 +30,7 @@ namespace tekk
         juce::ComboBox scaleBox;
 
     private:
-        void paintSignalFlow (juce::Graphics&, juce::Rectangle<int> area);
+        void showModule (int index);
 
         TekkforgeProcessor& processor;
 
@@ -59,7 +46,12 @@ namespace tekk
 
         LevelMeter inputMeter, outputMeter;
 
-        juce::Rectangle<int> headerArea, flowArea, globalArea;
+        std::vector<ModuleUiSpec> moduleSpecs;
+        RackList rackList;
+        std::vector<std::unique_ptr<ModuleView>> moduleViews;
+        int shownModule = 0;
+
+        juce::Rectangle<int> headerArea, rackArea, moduleArea, globalArea;
         int lastLatency = -1;
         double lastSampleRate = 0.0;
         int lastOsIndex = -1;

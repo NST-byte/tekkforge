@@ -54,8 +54,13 @@ namespace tekk
         g.setColour (slider.findColour (juce::Slider::rotarySliderOutlineColourId));
         g.strokePath (bg, juce::PathStrokeType (lineW, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
+        // Bipolare Regler (z.B. Bias, Tilt): Bogen startet in der Mitte bei 0
+        float fromAngle = startAngle;
+        if (slider.getMinimum() < 0.0 && slider.getMaximum() > 0.0)
+            fromAngle = startAngle + static_cast<float> (slider.valueToProportionOfLength (0.0)) * (endAngle - startAngle);
+
         juce::Path val;
-        val.addCentredArc (centre.x, centre.y, arcR, arcR, 0.0f, startAngle, angle, true);
+        val.addCentredArc (centre.x, centre.y, arcR, arcR, 0.0f, juce::jmin (fromAngle, angle), juce::jmax (fromAngle, angle), true);
         g.setColour (slider.findColour (juce::Slider::rotarySliderFillColourId));
         g.strokePath (val, juce::PathStrokeType (lineW, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 

@@ -6,6 +6,9 @@
 #include "dsp/DelayLine.h"
 #include "dsp/FxRack.h"
 #include "dsp/OversamplingStage.h"
+#include "dsp/modules/ClipperModule.h"
+#include "dsp/modules/DistortionModule.h"
+#include "dsp/modules/SaturationModule.h"
 
 namespace tekk
 {
@@ -39,6 +42,11 @@ namespace tekk
 
         FxRack& getRack() noexcept { return rack; }
 
+        SaturationModule& getSaturation() noexcept { return saturation; }
+        DistortionModule& getDistortionA() noexcept { return distortionA; }
+        DistortionModule& getDistortionB() noexcept { return distortionB; }
+        ClipperModule& getClipper() noexcept { return clipper; }
+
         void prepare (double sampleRate, int maxBlockSize, int numChannels);
         void reset() noexcept;
 
@@ -58,9 +66,17 @@ namespace tekk
 
     private:
         void processChunk (float* const* channels, int numChannels, int numSamples) noexcept;
+        void applyFinalCeiling (float* const* channels, int numChannels, int numSamples) noexcept;
         void applyOsIndex (int index) noexcept;
 
         enum class SwitchState { idle, fadingOut, warmingUp, fadingIn };
+
+        // Module (Besitz hier, Reihenfolge im Rack). Erweiterung in spaeteren Phasen.
+        SaturationModule saturation;
+        DistortionModule distortionA { "distA", "Distortion A" };
+        DistortionModule distortionB { "distB", "Distortion B" };
+        ClipperModule clipper;
+        int clipperSlot = -1;
 
         FxRack rack;
         OversamplingStage oversampling;

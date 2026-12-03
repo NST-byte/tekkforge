@@ -73,6 +73,18 @@ namespace tekk
         return result;
     }
 
+    int FxRack::getLastEnabledSlot() const noexcept
+    {
+        const uint32_t packed = packedOrder.load (std::memory_order_acquire);
+        for (int i = numModules - 1; i >= 0; --i)
+        {
+            const int slot = unpack (packed, i);
+            if (slot < numModules && modules[static_cast<size_t> (slot)]->isEnabled())
+                return slot;
+        }
+        return -1;
+    }
+
     void FxRack::process (juce::dsp::AudioBlock<float>& block) noexcept
     {
         const uint32_t packed = packedOrder.load (std::memory_order_acquire);

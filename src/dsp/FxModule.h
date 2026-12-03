@@ -35,6 +35,9 @@ namespace tekk
         // true, solange das Modul hoerbar ist oder gerade blendet
         bool isActive() const noexcept { return targetEnabled || enableGain > 0.0f; }
 
+        // true, wenn das Modul an ist und nicht gerade ein-/ausblendet
+        bool isFullyOn() const noexcept { return targetEnabled && enableGain >= 1.0f; }
+
         // Vom Rack aufgerufen: kuemmert sich um Ein-/Ausblenden und ruft processBlock().
         void process (juce::dsp::AudioBlock<float>& block) noexcept;
 

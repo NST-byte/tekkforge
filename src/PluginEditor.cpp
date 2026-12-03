@@ -25,33 +25,6 @@ namespace tekk
     }
 
     //==========================================================================
-    LabeledKnob::LabeledKnob (juce::AudioProcessorValueTreeState& apvts, const char* paramId,
-                              const juce::String& name, const juce::String& tooltip)
-    {
-        addAndMakeVisible (label);
-        addAndMakeVisible (slider);
-
-        label.setText (name, juce::dontSendNotification);
-        label.setJustificationType (juce::Justification::centred);
-        label.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-
-        slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-        slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 76, 18);
-        slider.setTooltip (tooltip);
-        slider.setDoubleClickReturnValue (true, static_cast<double> (
-            apvts.getParameterRange (paramId).convertFrom0to1 (apvts.getParameter (paramId)->getDefaultValue())));
-
-        attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, paramId, slider);
-    }
-
-    void LabeledKnob::resized()
-    {
-        auto r = getLocalBounds();
-        label.setBounds (r.removeFromTop (18));
-        slider.setBounds (r);
-    }
-
-    //==========================================================================
     MainPanel::MainPanel (TekkforgeProcessor& p)
         : processor (p),
           inputKnob  (p.getApvts(), pid::inputGain,  "Input",
@@ -61,7 +34,9 @@ namespace tekk
           outputKnob (p.getApvts(), pid::outputGain, "Output",
                       "Pegel am Ausgang, wirkt auf das fertige Signal inklusive Original-Anteil."),
           inputMeter (p.getInputLevels(), "IN"),
-          outputMeter (p.getOutputLevels(), "OUT")
+          outputMeter (p.getOutputLevels(), "OUT"),
+          moduleSpecs (createModuleUiSpecs()),
+          rackList (p, moduleSpecs)
     {
         auto& apvts = processor.getApvts();
 
@@ -93,6 +68,15 @@ namespace tekk
         addAndMakeVisible (inputMeter);
         addAndMakeVisible (outputMeter);
 
+        addAndMakeVisible (rackList);
+        for (const auto& spec : moduleSpecs)
+        {
+            moduleViews.push_back (std::make_unique<ModuleView> (processor, spec));
+            addChildComponent (*moduleViews.back());
+        }
+        rackList.onSelect = [this] (int index) { showModule (index); };
+        rackList.setSelected (1); // Distortion A: das Herzstueck zuerst zeigen
+
         addAndMakeVisible (scaleBox);
         for (size_t i = 0; i < scalePercents.size(); ++i)
             scaleBox.addItem (juce::String (scalePercents[i]) + " %", static_cast<int> (i) + 1);
@@ -117,54 +101,17 @@ namespace tekk
             const double ms = sr > 0.0 ? 1000.0 * latency / sr : 0.0;
             latencyLabel.setText ("Latenz: " + juce::String (latency) + " smp / " + juce::String (ms, 2) + " ms",
                                   juce::dontSendNotification);
-            repaint (flowArea);
         }
+
+        if (shownModule >= 0 && shownModule < static_cast<int> (moduleViews.size()))
+            moduleViews[static_cast<size_t> (shownModule)]->tick();
     }
 
-    void MainPanel::paintSignalFlow (juce::Graphics& g, juce::Rectangle<int> area)
+    void MainPanel::showModule (int index)
     {
-        // Signalkette als Boxen, damit man sieht, was aktiv ist.
-        const int osIndex = juce::jmax (0, osBox.getSelectedItemIndex());
-        const juce::String osText = osIndex == 0 ? juce::String ("OFF") : oversamplingChoices()[osIndex];
-
-        struct Box { juce::String title, value; bool highlight; };
-        const std::array<Box, 5> boxes { {
-            { "INPUT",        "Gain",                 false },
-            { "OVERSAMPLING", osText,                 osIndex > 0 },
-            { "FX-RACK",      "Module ab Phase 2",    false },
-            { "MIX",          "Dry latenzkomp.",      false },
-            { "OUTPUT",       "Gain",                 false },
-        } };
-
-        area = area.reduced (30, 0).withSizeKeepingCentre (area.getWidth() - 60, 90);
-        const int arrowW = 34;
-        const int boxW = (area.getWidth() - arrowW * 4) / 5;
-
-        for (size_t i = 0; i < boxes.size(); ++i)
-        {
-            auto box = area.removeFromLeft (boxW).toFloat();
-
-            g.setColour (boxes[i].highlight ? colours::accentDim : colours::panelEdge);
-            g.fillRoundedRectangle (box, 6.0f);
-            g.setColour (boxes[i].highlight ? colours::accent : colours::panelEdge.brighter (0.3f));
-            g.drawRoundedRectangle (box.reduced (0.5f), 6.0f, 1.0f);
-
-            g.setColour (colours::text);
-            g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
-            g.drawText (boxes[i].title, box.withTrimmedBottom (box.getHeight() * 0.45f), juce::Justification::centredBottom);
-
-            g.setColour (colours::textDim);
-            g.setFont (juce::FontOptions (12.0f));
-            g.drawText (boxes[i].value, box.withTrimmedTop (box.getHeight() * 0.58f), juce::Justification::centredTop);
-
-            if (i + 1 < boxes.size())
-            {
-                auto arrow = area.removeFromLeft (arrowW).toFloat();
-                const auto c = arrow.getCentre();
-                g.setColour (colours::textDim);
-                g.drawArrow ({ c.x - 11.0f, c.y, c.x + 11.0f, c.y }, 2.0f, 9.0f, 9.0f);
-            }
-        }
+        shownModule = index;
+        for (size_t i = 0; i < moduleViews.size(); ++i)
+            moduleViews[i]->setVisible (static_cast<int> (i) == index);
     }
 
     void MainPanel::paint (juce::Graphics& g)
@@ -187,8 +134,8 @@ namespace tekk
         g.drawText (juce::String ("v") + JucePlugin_VersionString + "  |  Hardtekk Kick FX",
                     210, 0, 300, headerArea.getHeight(), juce::Justification::centredLeft);
 
-        drawPanel (g, flowArea, "SIGNALKETTE");
-        paintSignalFlow (g, flowArea.withTrimmedTop (28));
+        drawPanel (g, rackArea, "FX-RACK");
+        drawPanel (g, moduleArea, {});
 
         drawPanel (g, globalArea, {});
     }
@@ -208,7 +155,14 @@ namespace tekk
 
         globalArea = area.removeFromBottom (190);
         area.removeFromBottom (16);
-        flowArea = area;
+
+        rackArea = area.removeFromLeft (230);
+        area.removeFromLeft (16);
+        moduleArea = area;
+
+        rackList.setBounds (rackArea.reduced (10).withTrimmedTop (22));
+        for (auto& v : moduleViews)
+            v->setBounds (moduleArea.reduced (20, 14));
 
         // Global-Leiste: Knobs links, Oversampling Mitte, Meter rechts
         auto g = globalArea.reduced (16, 12);

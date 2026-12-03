@@ -33,7 +33,7 @@ namespace tekk
     public:
         // Wird mit dem FL-Projekt gespeichert. Bei inkompatiblen Aenderungen hochzaehlen
         // und in migrateState() alte Staende umbauen.
-        static constexpr int stateVersion = 1;
+        static constexpr int stateVersion = 2; // 2 = v0.3.0 (Module)
 
         TekkforgeProcessor();
         ~TekkforgeProcessor() override;
@@ -72,6 +72,7 @@ namespace tekk
         juce::AudioProcessorValueTreeState& getApvts() noexcept { return apvts; }
         LevelData& getInputLevels() noexcept  { return inputLevels; }
         LevelData& getOutputLevels() noexcept { return outputLevels; }
+        ClipperModule& getClipper() noexcept { return engine.getClipper(); }
 
         // Gemeldete Latenz + aktive Samplerate fuer die Info-Anzeige
         int getReportedLatency() const noexcept { return reportedLatency.load(); }
@@ -84,6 +85,7 @@ namespace tekk
         void timerCallback() override;
         void updateLatencyFromParameter();
         void runEngine (juce::AudioBuffer<float>& buffer, bool forceBypass);
+        void pushModuleParameters() noexcept;
 
         static BusesProperties makeBusesProperties();
         static void migrateState (juce::ValueTree& state, int fromVersion);
@@ -96,6 +98,28 @@ namespace tekk
         std::atomic<float>* pOversampling = nullptr;
         std::atomic<float>* pBypass      = nullptr;
         juce::AudioProcessorParameter* bypassParam = nullptr;
+
+        struct DistPtrs
+        {
+            std::atomic<float>* on = nullptr;
+            std::atomic<float>* type = nullptr;
+            std::atomic<float>* drive = nullptr;
+            std::atomic<float>* bias = nullptr;
+            std::atomic<float>* preTilt = nullptr;
+            std::atomic<float>* postTone = nullptr;
+            std::atomic<float>* mix = nullptr;
+        };
+
+        std::atomic<float>* pSatOn = nullptr;
+        std::atomic<float>* pSatType = nullptr;
+        std::atomic<float>* pSatDrive = nullptr;
+        std::atomic<float>* pSatTone = nullptr;
+        std::atomic<float>* pSatMix = nullptr;
+        DistPtrs pDistA, pDistB;
+        std::atomic<float>* pClipOn = nullptr;
+        std::atomic<float>* pClipCeiling = nullptr;
+        std::atomic<float>* pClipSoftness = nullptr;
+        std::atomic<float>* pClipMix = nullptr;
 
         TekkEngine engine;
 

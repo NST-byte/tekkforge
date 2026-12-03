@@ -3,9 +3,13 @@
 Hardtekk Kick-FX als VST3-Effekt (JUCE 9, CMake, C++20). Kommt als Insert auf den Mixer-Kanal
 der Kick: Saturation, Distortion, EQ, Transient, Length, Clipper in einem Plugin.
 
-Aktueller Stand: **Phase 1 (v0.2.0)** – Umbau auf Effekt. Stereo/Mono In/Out, Input/Output/Mix,
-Bypass (knackfrei, latenzkompensiert), Oversampling 1x/2x/4x/8x mit korrektem Latenz-Reporting,
-Peak/RMS-Meter, FX-Rack-Geruest mit gemeinsamem Modul-Interface. Die Module selbst kommen ab Phase 2.
+Aktueller Stand: **Phase 2 (v0.3.0)** – FX-Rack mit Saturation (Tape/Tube/Transistor),
+Distortion A + B (Soft Clip, Hard Clip, Overdrive, Foldback, Wavefolder, Rectify, Bitcrush) und
+Clipper (Ceiling, Softness, Clip-Anzeige). Kennlinien mit Anti-Aliasing (ADAA) zusaetzlich zum
+Oversampling, Transferkurve live im UI. Dazu aus Phase 1: Input/Output/Mix, knackfreier Bypass,
+Oversampling 1x–8x mit korrektem Latenz-Reporting, Peak/RMS-Meter.
+
+Default beim Laden: Saturation, Distortion A und Clipper an, Distortion B aus.
 
 ## Ordnerstruktur
 
@@ -23,10 +27,14 @@ tekkforge/
 │  ├─ dsp/                 DSP ohne UI-Abhaengigkeit
 │  │  ├─ TekkEngine.*        komplette Kette: Gain, Oversampling, Rack, Mix, Bypass
 │  │  ├─ OversamplingStage.* 1x/2x/4x/8x, linearphasig, Latenz gemessen
+│  │  ├─ modules/            Rack-Module: Saturation, Distortion (A/B), Clipper
+│  │  ├─ Shapers.h           Kennlinien + Stammfunktionen (ADAA)
+│  │  ├─ DistortionCore.h    Kennlinie/Bitcrush mit knackfreiem Typwechsel
+│  │  ├─ DspHelpers.h        Tilt-Filter, DC-Blocker, Dry/Wet pro Modul
 │  │  ├─ FxModule.*          gemeinsames Interface aller Rack-Module (+ knackfreies Ein/Aus)
 │  │  ├─ FxRack.*            Module in umstellbarer Reihenfolge
 │  │  └─ DelayLine.h         Latenzkompensation fuer das Dry-Signal
-│  └─ ui/                  LookAndFeel, Meter, spaeter Rack/Display/EQ-Kurve
+│  └─ ui/                  LookAndFeel, Meter, Rack-Liste, Modul-Ansicht, Transferkurve
 └─ tests/                  Unit-Tests (Konsolen-App TekkforgeTests)
 ```
 

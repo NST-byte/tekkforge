@@ -32,6 +32,9 @@ namespace tekk
 
         void process (juce::dsp::AudioBlock<float>& block) noexcept;
 
+        // Slot des letzten eingeschalteten Moduls in der aktuellen Reihenfolge, -1 wenn keins an ist
+        int getLastEnabledSlot() const noexcept;
+
     private:
         // Reihenfolge gepackt: 4 Bit pro Position, Position 0 in den untersten Bits.
         // Ein einziges Atomic, damit der Audio-Thread nie eine halb umgestellte Liste sieht.

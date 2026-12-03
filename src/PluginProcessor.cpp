@@ -85,6 +85,32 @@ namespace tekk
 
         jassert (pInputGain && pOutputGain && pMix && pOversampling && pBypass && bypassParam);
 
+        auto get = [this] (const char* id)
+        {
+            auto* p = apvts.getRawParameterValue (id);
+            jassert (p != nullptr);
+            return p;
+        };
+
+        pSatOn = get (pid::satOn);
+        pSatType = get (pid::satType);
+        pSatDrive = get (pid::satDrive);
+        pSatTone = get (pid::satTone);
+        pSatMix = get (pid::satMix);
+
+        auto getDist = [&get] (const pid::DistIds& ids)
+        {
+            return DistPtrs { get (ids.on), get (ids.type), get (ids.drive), get (ids.bias),
+                              get (ids.preTilt), get (ids.postTone), get (ids.mix) };
+        };
+        pDistA = getDist (pid::distA);
+        pDistB = getDist (pid::distB);
+
+        pClipOn = get (pid::clipOn);
+        pClipCeiling = get (pid::clipCeiling);
+        pClipSoftness = get (pid::clipSoftness);
+        pClipMix = get (pid::clipMix);
+
         apvts.state.setProperty (propUiScale, 1.0f, nullptr);
 
         updateLatencyFromParameter();
@@ -137,9 +163,16 @@ namespace tekk
         updateLatencyFromParameter();
 
         const int numChannels = juce::jmax (1, getMainBusNumOutputChannels());
+        pushModuleParameters();
         engine.setParams ({ pInputGain->load(), pOutputGain->load(), pMix->load() * 0.01f,
                             pBypass->load() >= 0.5f, latencyOsIndex.load() });
         engine.prepare (sampleRate, samplesPerBlock, numChannels);
+
+        // Nach prepare: Glaettungen direkt auf Zielwert, kein Hochfahren beim Start
+        engine.getSaturation().snapParameters();
+        engine.getDistortionA().snapParameters();
+        engine.getDistortionB().snapParameters();
+        engine.getClipper().snapParameters();
 
         // RMS-Glaettung ~300 ms
         rmsCoefPerSample = static_cast<float> (1.0 - std::exp (-1.0 / (0.3 * sampleRate)));
@@ -172,10 +205,44 @@ namespace tekk
         p.bypass       = forceBypass || pBypass->load() >= 0.5f;
         p.osIndex      = latencyOsIndex.load (std::memory_order_relaxed);
         engine.setParams (p);
+        pushModuleParameters();
 
         engine.process (buffer);
 
         outputLevels.update (buffer, numSamples, rmsCoefPerSample);
+    }
+
+    void TekkforgeProcessor::pushModuleParameters() noexcept
+    {
+        auto on = [] (const std::atomic<float>* p) { return p->load (std::memory_order_relaxed) >= 0.5f; };
+        auto val = [] (const std::atomic<float>* p) { return p->load (std::memory_order_relaxed); };
+        auto idx = [] (const std::atomic<float>* p) { return juce::roundToInt (p->load (std::memory_order_relaxed)); };
+
+        auto& sat = engine.getSaturation();
+        sat.setEnabled (on (pSatOn));
+        sat.setType (idx (pSatType));
+        sat.setDriveDb (val (pSatDrive));
+        sat.setTone (val (pSatTone) * 0.01f);
+        sat.setMix (val (pSatMix) * 0.01f);
+
+        auto pushDist = [&] (DistortionModule& d, const DistPtrs& p)
+        {
+            d.setEnabled (on (p.on));
+            d.setType (idx (p.type));
+            d.setDriveDb (val (p.drive));
+            d.setBias (val (p.bias) * 0.01f);
+            d.setPreTiltDb (val (p.preTilt));
+            d.setPostToneDb (val (p.postTone));
+            d.setMix (val (p.mix) * 0.01f);
+        };
+        pushDist (engine.getDistortionA(), pDistA);
+        pushDist (engine.getDistortionB(), pDistB);
+
+        auto& clip = engine.getClipper();
+        clip.setEnabled (on (pClipOn));
+        clip.setCeilingDb (val (pClipCeiling));
+        clip.setSoftness (val (pClipSoftness) * 0.01f);
+        clip.setMix (val (pClipMix) * 0.01f);
     }
 
     void TekkforgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -236,8 +303,22 @@ namespace tekk
 
     void TekkforgeProcessor::migrateState (juce::ValueTree& state, int fromVersion)
     {
-        // Hier kommen spaeter Umbauten rein, z.B. "if (fromVersion < 2) { ... }".
-        juce::ignoreUnused (fromVersion);
+        // v0.2.0 (State-Version 1) hatte noch keine Module. Damit alte Projekte genauso
+        // klingen wie vorher, werden die Module dort ausgeschaltet statt auf Default (an).
+        if (fromVersion == 1)
+        {
+            for (const auto& id : moduleOnParameterIds())
+            {
+                auto child = state.getChildWithProperty ("id", id);
+                if (! child.isValid())
+                {
+                    child = juce::ValueTree ("PARAM");
+                    child.setProperty ("id", id, nullptr);
+                    state.appendChild (child, nullptr);
+                }
+                child.setProperty ("value", 0.0f, nullptr);
+            }
+        }
 
         if (! state.hasProperty (propUiScale))
             state.setProperty (propUiScale, 1.0f, nullptr);

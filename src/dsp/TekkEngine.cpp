@@ -2,7 +2,29 @@
 
 namespace tekk
 {
-    TekkEngine::TekkEngine() = default;
+    TekkEngine::TekkEngine()
+    {
+        // Default-Reihenfolge (Phase 2): Saturation -> Distortion A -> Distortion B -> Clipper
+        rack.addModule (saturation);
+        rack.addModule (distortionA);
+        rack.addModule (distortionB);
+        clipperSlot = rack.addModule (clipper);
+    }
+
+    void TekkEngine::applyFinalCeiling (float* const* channels, int numChannels, int numSamples) noexcept
+    {
+        // Der Clipper arbeitet auf der Oversampling-Rate. Die Downsampling-Filter koennen danach
+        // wieder leicht ueber die Ceiling schwingen (bis ca. +0,8 dB). Ist der Clipper das letzte
+        // Modul und voll an, wird hier auf der Basis-Rate nochmal exakt auf Ceiling begrenzt.
+        if (clipperSlot < 0 || rack.getLastEnabledSlot() != clipperSlot)
+            return;
+        if (! clipper.isFullyOn() || clipper.getMixTarget() < 0.999f)
+            return;
+
+        const float c = clipper.getCeilingGainTarget();
+        for (int ch = 0; ch < numChannels; ++ch)
+            juce::FloatVectorOperations::clip (channels[ch], channels[ch], -c, c, numSamples);
+    }
 
     void TekkEngine::prepare (double newSampleRate, int maxBlockSize, int numChannels)
     {
@@ -151,6 +173,7 @@ namespace tekk
         // 3) Oversampling + Rack
         juce::dsp::AudioBlock<float> block (channels, static_cast<size_t> (numChannels), static_cast<size_t> (numSamples));
         oversampling.process (activeOs, block, rack);
+        applyFinalCeiling (channels, numChannels, numSamples);
 
         // 4) Mix, Output Gain, Bypass, OS-Wechsel-Fade
         for (int i = 0; i < numSamples; ++i)
